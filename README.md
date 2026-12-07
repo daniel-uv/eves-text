@@ -8,8 +8,8 @@
 
 | Система | Актуальная версия |
 |---|---|
-| Linux | [**Eve's Text 0.6.65 — `.deb`**](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.65) |
-| Windows 11 | [**Eve's Text 0.6.65 — `.exe` и portable `.zip`**](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.65) |
+| Linux | [**Eve's Text 0.6.66 — `.deb`**](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.66) |
+| Windows 11 | [**Eve's Text 0.6.66 — `.exe` и portable `.zip`**](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.66) |
 
 Все версии — в [Releases](https://github.com/daniel-uv/eves-text/releases).
 
@@ -46,11 +46,11 @@
 
 ### Linux
 
-Скачайте `.deb` из [Linux-релиза](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.65)
+Скачайте `.deb` из [Linux-релиза](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.66)
 и установите:
 
 ```bash
-sudo dpkg -i eves-text_0.6.65-1_all.deb
+sudo dpkg -i eves-text_0.6.66-1_all.deb
 eves-text
 ```
 
@@ -59,12 +59,12 @@ eves-text
 Сборка пакета:
 
 ```bash
-./packaging/build-deb.sh        # -> dist/eves-text_0.6.65-1_all.deb
+./packaging/build-deb.sh        # -> dist/eves-text_0.6.66-1_all.deb
 ```
 
 ### Windows 11
 
-В [Windows-релизе](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.65)
+В [Windows-релизе](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.66)
 есть установщик `.exe` и портативный `.zip`. Рантайм (Python, GTK, словари)
 уже включён — устанавливать ничего дополнительно не нужно.
 
@@ -94,8 +94,9 @@ python3 -m eves_text --version
 `qwen2.5:7b-instruct` — лучшее качество, `qwen2.5:0.5b` — самая лёгкая.
 
 Приложение запускает отдельную службу Ollama на свободном порту и не меняет
-системную. Можно использовать и системную Ollama
-(`http://127.0.0.1:11434`) — пункт **«ИИ» → «Использовать системную Ollama»**.
+системную. Папку для моделей можно указать только при скачивании — в окне
+**«ИИ» → «Скачать модель»**. Открыть её позже: **«ИИ» → «Открыть папку с
+моделями»**.
 
 Установка Ollama (если её нет):
 

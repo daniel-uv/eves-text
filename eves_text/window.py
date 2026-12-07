@@ -579,13 +579,14 @@ class MainWindow(Gtk.ApplicationWindow):
         self._managed_ollama = ManagedOllama()
         self._backend_lock = threading.Lock()
         self._ollama_log_path = user_settings.config_dir() / "ollama-server.log"
-        self._models_dir = str(config.get("models_dir") or "").strip()
+        self._models_dir = (
+            str(config.get("models_dir") or "").strip()
+            or str(default_models_dir())
+        )
         env_model = os.environ.get("RU_EDITOR_AI_MODEL")
         saved_model = str(config.get("model") or "").strip()
         self._model_name = env_model or saved_model or ai_check.DEFAULT_MODEL
-        ai_check.configure(
-            base_url=ai_check.DEFAULT_BASE_URL, model=self._model_name
-        )
+        ai_check.configure(model=self._model_name)
 
         self._ai_busy = False
         self._ai_enabled = True
@@ -1586,14 +1587,7 @@ class MainWindow(Gtk.ApplicationWindow):
         ai_item.set_submenu(ai_menu)
         ai_menu.append(self._item("_Скачать модель", "win.ai-download"))
         ai_menu.append(
-            self._item("Указать _папку для моделей", "win.ai-models-dir")
-        )
-        ai_menu.append(
             self._item("Открыть папку _с моделями", "win.ai-open-folder")
-        )
-        ai_menu.append(Gtk.SeparatorMenuItem())
-        ai_menu.append(
-            self._item("Использовать системную Ollama", "win.ai-system")
         )
         install_hover(ai_item)
         menubar.append(ai_item)
@@ -1689,9 +1683,7 @@ class MainWindow(Gtk.ApplicationWindow):
             ("select-all", self.action_select_all, ["<Primary>a"]),
             ("quit", self.action_quit, ["<Primary>q"]),
             ("ai-download", self.action_ai_download, []),
-            ("ai-models-dir", self.action_ai_models_dir, []),
             ("ai-open-folder", self.action_ai_open_folder, []),
-            ("ai-system", self.action_ai_system, []),
         ]
         for name, handler, accels in entries:
             action = Gio.SimpleAction.new(name, None)
@@ -2340,16 +2332,10 @@ class MainWindow(Gtk.ApplicationWindow):
         freed = 0
         error: str | None = None
         try:
-            if self._models_dir:
-                # Своя служба: выгружаем только если она уже запущена.
-                base_url = self._managed_ollama.base_url
-                if self._managed_ollama.running() and base_url:
-                    ai_check.configure(base_url=base_url, model=self._model_name)
-                    freed = ai_check.unload_model(self._model_name)
-            else:
-                ai_check.configure(
-                    base_url=ai_check.DEFAULT_BASE_URL, model=self._model_name
-                )
+            # Своя служба: выгружаем только если она уже запущена.
+            base_url = self._managed_ollama.base_url
+            if self._managed_ollama.running() and base_url:
+                ai_check.configure(base_url=base_url, model=self._model_name)
                 freed = ai_check.unload_model(self._model_name)
         except ai_check.AIError as exc:
             error = str(exc)
@@ -2421,18 +2407,14 @@ class MainWindow(Gtk.ApplicationWindow):
     # из меню «ИИ», поэтому при отсутствии модели показываем подсказку.
 
     def _ensure_backend(self) -> str:
-        """Активирует выбранную службу Ollama и возвращает её адрес.
+        """Активирует отдельную службу Ollama и возвращает её адрес.
 
-        Вызывается из фоновых потоков: запуск отдельной службы занимает время.
+        Вызывается из фоновых потоков: запуск службы занимает время.
         """
         with self._backend_lock:
-            if self._models_dir:
-                base_url = self._managed_ollama.ensure(
-                    self._models_dir, log_path=self._ollama_log_path
-                )
-            else:
-                self._managed_ollama.stop()
-                base_url = ai_check.DEFAULT_BASE_URL
+            base_url = self._managed_ollama.ensure(
+                self._models_dir, log_path=self._ollama_log_path
+            )
             ai_check.configure(base_url=base_url, model=self._model_name)
             return base_url
 
@@ -2471,17 +2453,10 @@ class MainWindow(Gtk.ApplicationWindow):
         if state == "offline":
             self._ai_busy = False
             self._show_message("Ollama не запущена", seconds=10)
-            if self._models_dir:
-                details = (
-                    "Не удалось подключиться к отдельной службе Ollama.\n"
-                    "Проверьте, что Ollama установлена: https://ollama.com"
-                )
-            else:
-                details = (
-                    "Не удалось подключиться к Ollama.\n"
-                    "Запустите службу Ollama или выберите отдельную папку "
-                    "моделей: меню «ИИ» → «Указать папку для моделей»."
-                )
+            details = (
+                "Не удалось подключиться к отдельной службе Ollama.\n"
+                "Проверьте, что Ollama установлена: https://ollama.com"
+            )
             self._show_notice("ИИ недоступен", details)
             return False
 
@@ -2677,7 +2652,7 @@ class MainWindow(Gtk.ApplicationWindow):
         explanation = Gtk.Label(
             label=(
                 "Модель будет сохранена в выбранную папку. Для неё приложение "
-                "запустит отдельную службу Ollama и не изменит системную."
+                "запустит отдельную службу Ollama на свободном порту."
             )
         )
         explanation.set_xalign(0.0)
@@ -2792,68 +2767,14 @@ class MainWindow(Gtk.ApplicationWindow):
         if response == Gtk.ResponseType.ACCEPT and filename:
             entry.set_text(filename)
 
-    def action_ai_models_dir(self, *_args) -> None:
-        """Выбор папки, в которой хранятся модели отдельной службы."""
-        if self._ai_unloading:
-            self._show_message("Модель ещё выгружается…")
-            return
-        if self._ai_pulling:
-            self._show_message("Дождитесь окончания скачивания модели")
-            return
-        if self._ai_busy:
-            self._show_message("Дождитесь окончания проверки текста")
-            return
-
-        chooser = Gtk.FileChooserNative.new(
-            "Папка для моделей Ollama",
-            self,
-            Gtk.FileChooserAction.SELECT_FOLDER,
-            "_Выбрать",
-            "_Отмена",
-        )
-        self._watch_dark_titlebar(chooser)
-        current = self._models_dir or str(default_models_dir())
-        path = Path(current).expanduser()
-        if path.is_dir():
-            chooser.set_current_folder(str(path))
-        response = chooser.run()
-        filename = chooser.get_filename()
-        chooser.destroy()
-        if response == Gtk.ResponseType.ACCEPT and filename:
-            self._apply_models_dir(filename)
-
-    def _apply_models_dir(self, filename: str) -> None:
-        path = Path(filename).expanduser()
+    def action_ai_open_folder(self, *_args) -> None:
+        """Открывает папку с моделями в файловом менеджере."""
+        path = Path(self._models_dir).expanduser()
         try:
             path.mkdir(parents=True, exist_ok=True)
         except OSError as exc:
             self._show_notice("Папка моделей", f"Не удалось создать папку:\n{exc}")
             return
-        if not path.is_dir():
-            self._show_notice("Папка моделей", "Выбранный путь не является папкой.")
-            return
-
-        self._models_dir = str(path)
-        self._save_ai_settings()
-        # Следующая операция запустит службу уже с новой папкой.
-        self._managed_ollama.stop()
-        self._show_message(
-            f"Папка моделей: {path}. "
-            "Скачайте модель: меню «ИИ» → «Скачать модель»",
-            seconds=15,
-        )
-
-    def action_ai_open_folder(self, *_args) -> None:
-        """Открывает папку с моделями в файловом менеджере."""
-        if not self._models_dir:
-            self._show_notice(
-                "Папка моделей",
-                "Папка не выбрана — используется системная Ollama.\n"
-                "Выберите папку: меню «ИИ» → «Указать папку для моделей».",
-            )
-            return
-
-        path = Path(self._models_dir).expanduser()
         if not path.is_dir():
             self._show_notice(
                 "Папка моделей", f"Папка не найдена:\n{path}"
@@ -2873,30 +2794,6 @@ class MainWindow(Gtk.ApplicationWindow):
                 "Папка моделей",
                 f"Не удалось открыть папку в файловом менеджере:\n{path}",
             )
-
-    def action_ai_system(self, *_args) -> None:
-        """Переключает проверку на системную Ollama."""
-        if self._ai_unloading:
-            self._show_message("Модель ещё выгружается…")
-            return
-        if self._ai_pulling:
-            self._show_message("Дождитесь окончания скачивания модели")
-            return
-        if self._ai_busy:
-            self._show_message("Дождитесь окончания проверки текста")
-            return
-
-        self._models_dir = ""
-        self._save_ai_settings()
-        self._managed_ollama.stop()
-        ai_check.configure(
-            base_url=ai_check.DEFAULT_BASE_URL, model=self._model_name
-        )
-        self._show_message(
-            "Используется системная Ollama. Модель можно скачать командой "
-            f"ollama pull {self._model_name}.",
-            seconds=15,
-        )
 
     def _start_model_pull(self) -> None:
         if self._ai_pulling:
@@ -2934,11 +2831,7 @@ class MainWindow(Gtk.ApplicationWindow):
         header.set_line_wrap(True)
         content.pack_start(header, False, False, 0)
 
-        initial = (
-            "Запускаю отдельную службу Ollama…"
-            if self._models_dir
-            else "Подключаюсь к Ollama…"
-        )
+        initial = "Запускаю отдельную службу Ollama…"
         self._ai_pull_title = Gtk.Label(label=initial)
         self._ai_pull_title.set_xalign(0.0)
         self._ai_pull_title.set_line_wrap(True)
@@ -2948,16 +2841,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self._ai_pull_progress.set_show_text(True)
         content.pack_start(self._ai_pull_progress, False, False, 0)
 
-        if self._models_dir:
-            detail = (
-                f"Папка: {self._models_dir}\n"
-                "Скачивание можно отменить — загруженные части сохранятся."
-            )
-        else:
-            detail = (
-                "Системная Ollama. Скачивание можно отменить — загруженные "
-                "части сохранятся."
-            )
+        detail = (
+            f"Папка: {self._models_dir}\n"
+            "Скачивание можно отменить — загруженные части сохранятся."
+        )
         self._ai_pull_detail = Gtk.Label(label=detail)
         self._ai_pull_detail.set_xalign(0.0)
         self._ai_pull_detail.set_line_wrap(True)
@@ -3063,7 +2950,7 @@ class MainWindow(Gtk.ApplicationWindow):
             self._show_notice("Не удалось скачать модель", error)
             return False
 
-        location = self._models_dir or "папка системной Ollama"
+        location = self._models_dir
         if downloaded:
             self._show_message(
                 f"Модель «{self._model_name}» скачана: {location}", seconds=15

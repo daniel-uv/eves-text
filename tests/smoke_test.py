@@ -2201,6 +2201,36 @@ def test_search_bar_only_on_shortcut(app: Application) -> None:
         window.destroy()
 
 
+def test_ai_menu(app: Application) -> None:
+    """В меню «ИИ» только скачивание модели и открытие папки моделей."""
+    window = MainWindow(application=app)
+    try:
+        ai_menu = None
+        for item in window.menubar.get_children():
+            label = (item.get_label() or "").replace("_", "")
+            if label == "ИИ":
+                ai_menu = item.get_submenu()
+                break
+        assert ai_menu is not None
+        labels = [
+            child.get_label().replace("_", "")
+            for child in ai_menu.get_children()
+            if child.get_label()
+        ]
+        assert labels == ["Скачать модель", "Открыть папку с моделями"]
+
+        # Папка моделей всегда задана: отдельной службе Ollama она нужна
+        # при первом запуске, а системная Ollama больше не используется.
+        assert window._models_dir
+
+        assert window.lookup_action("ai-download") is not None
+        assert window.lookup_action("ai-open-folder") is not None
+        assert window.lookup_action("ai-system") is None
+        assert window.lookup_action("ai-models-dir") is None
+    finally:
+        window.destroy()
+
+
 if __name__ == "__main__":
     test_document()
     test_document_rtf()
@@ -2233,5 +2263,6 @@ if __name__ == "__main__":
     test_window_geometry(test_app)
     test_find_text(test_app)
     test_search_bar_only_on_shortcut(test_app)
+    test_ai_menu(test_app)
     test_settings(test_app)
     print("OK: smoke test пройден")
