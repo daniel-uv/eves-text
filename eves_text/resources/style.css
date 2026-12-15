@@ -163,20 +163,20 @@ menubar menuitem.force-hover {
 }
 
 /* Компактная панель поиска: появляется только по Ctrl+F. */
-.search-bar,
-.search-bar * {
+.find-bar,
+.find-bar * {
   border: none;
   box-shadow: none;
   outline: none;
   background-image: none;
 }
 
-.search-bar {
+.find-bar {
   padding: 1px 6px;
   background-color: #ffffff;
 }
 
-.dark-theme .search-bar {
+.dark-theme .find-bar {
   background-color: #2b2b2b;
   background-image: none;
 }
@@ -195,10 +195,10 @@ window.search-open .frame {
   background-image: none;
 }
 
-.search-bar entry,
-.search-bar .search-field,
-.search-bar entry:focus,
-.search-bar .search-field:focus {
+.find-bar entry,
+.find-bar .search-field,
+.find-bar entry:focus,
+.find-bar .search-field:focus {
   min-height: 22px;
   padding: 0 4px;
   border: none;
@@ -210,12 +210,12 @@ window.search-open .frame {
   font-size: 0.9em;
 }
 
-.search-bar label {
+.find-bar label {
   font-size: 0.9em;
   opacity: 0.75;
 }
 
-.search-bar button {
+.find-bar button {
   min-width: 20px;
   min-height: 20px;
   margin: 0 1px;
@@ -227,15 +227,15 @@ window.search-open .frame {
   color: #5f6368;
 }
 
-.dark-theme .search-bar button {
+.dark-theme .find-bar button {
   color: #c7c7c7;
 }
 
-.search-bar button:hover {
+.find-bar button:hover {
   background-color: rgba(32, 33, 36, 0.12);
 }
 
-.dark-theme .search-bar button:hover {
+.dark-theme .find-bar button:hover {
   background-color: rgba(255, 255, 255, 0.12);
 }
 

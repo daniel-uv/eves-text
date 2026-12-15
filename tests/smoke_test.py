@@ -1155,6 +1155,152 @@ def test_formatting(app: Application) -> None:
         user_settings.save = original_save
 
 
+def test_save_formats(app: Application) -> None:
+    """TXT сохраняет только текст, RTF — с оформлением; выбор запоминается."""
+    window = MainWindow(application=app)
+    try:
+        tab = window._active_tab
+        assert tab is not None
+        text = "Жирный текст и обычный"
+        tab.buffer.set_text(text)
+        start = tab.buffer.get_start_iter()
+        bold_end = tab.buffer.get_iter_at_offset(6)
+        tab.buffer.apply_tag(tab.bold_tag, start, bold_end)
+        assert window._has_rtf_content(tab)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            txt = Path(tmp) / "заметка.txt"
+            assert window._write_tab(tab, txt, fmt="txt")
+            assert txt.read_text(encoding="utf-8") == text
+            assert not txt.read_bytes().startswith(b"{\\rtf")
+            assert tab.save_format == "txt"
+
+            # Ctrl+S после явного выбора TXT продолжает писать чистый текст,
+            # даже если в буфере осталось оформление.
+            changed = "Изменено без оформления"
+            tab.buffer.set_text(changed)
+            assert tab.buffer.get_iter_at_offset(2).has_tag(tab.bold_tag) is False
+            assert window._save_tab(tab) is True
+            assert txt.read_text(encoding="utf-8") == changed
+            assert not txt.read_bytes().startswith(b"{\\rtf")
+
+            rtf = Path(tmp) / "заметка.rtf"
+            assert window._write_tab(tab, rtf, fmt="rtf")
+            assert rtf.read_bytes().startswith(b"{\\rtf")
+            assert tab.save_format == "rtf"
+
+        # Расширение приводится к выбранному формату.
+        assert MainWindow._with_format_suffix(Path("a.txt"), "rtf").name == "a.rtf"
+        assert MainWindow._with_format_suffix(Path("a"), "txt").name == "a.txt"
+        assert MainWindow._with_format_suffix(Path("a.md"), "txt").name == "a.txt"
+        assert MainWindow._with_format_suffix(Path("a.RTF"), "rtf").name == "a.RTF"
+    finally:
+        window.destroy()
+
+
+def test_save_filters() -> None:
+    """В диалоге сохранения ровно два формата: TXT и RTF."""
+
+    class FakeChooser:
+        def __init__(self) -> None:
+            self.filters: list[Gtk.FileFilter] = []
+
+        def add_filter(self, file_filter: Gtk.FileFilter) -> None:
+            self.filters.append(file_filter)
+
+    chooser = FakeChooser()
+    rtf, text = MainWindow._add_save_filters(chooser)  # type: ignore[arg-type]
+    assert [f.get_name() for f in chooser.filters] == [
+        "Форматированный текст (RTF)",
+        "Текстовый документ (TXT)",
+    ]
+    assert rtf is chooser.filters[0]
+    assert text is chooser.filters[1]
+
+
+def test_save_as_choice(app: Application) -> None:
+    """Выбор TXT в «Сохранить как» убирает оформление и меняет расширение."""
+
+    class FakeSaveDialog:
+        def __init__(self, target: Path, choose_index: int) -> None:
+            self.filters: list[Gtk.FileFilter] = []
+            self.filter: Gtk.FileFilter | None = None
+            self.name = ""
+            self.target = target
+            self.choose_index = choose_index
+            self.on_filter: object = None
+
+        def add_filter(self, file_filter: Gtk.FileFilter) -> None:
+            self.filters.append(file_filter)
+
+        def set_filter(self, file_filter: Gtk.FileFilter) -> None:
+            self.filter = file_filter
+
+        def get_filter(self) -> Gtk.FileFilter | None:
+            return self.filter
+
+        def set_do_overwrite_confirmation(self, _value: bool) -> None:
+            pass
+
+        def set_current_name(self, name: str) -> None:
+            self.name = name
+
+        def get_current_name(self) -> str:
+            return self.name
+
+        def set_current_folder(self, _folder: str) -> None:
+            pass
+
+        def connect(self, signal: str, callback) -> None:
+            if signal == "notify::filter":
+                self.on_filter = callback
+
+        def run(self) -> int:
+            # Пользователь ввёл имя вручную и выбрал другой тип файла.
+            self.name = self.target.name
+            self.filter = self.filters[self.choose_index]
+            if self.on_filter is not None:
+                self.on_filter()
+            return Gtk.ResponseType.ACCEPT
+
+        def get_filename(self) -> str:
+            return str(self.target.parent / self.name)
+
+        def destroy(self) -> None:
+            pass
+
+    window = MainWindow(application=app)
+    try:
+        tab = window._active_tab
+        assert tab is not None
+        tab.buffer.set_text("Жирный")
+        tab.buffer.apply_tag(
+            tab.bold_tag,
+            tab.buffer.get_start_iter(),
+            tab.buffer.get_iter_at_offset(6),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            typed = folder / "документ.rtf"
+            fake = FakeSaveDialog(typed, choose_index=1)  # 1 — TXT
+            with mock.patch.object(
+                Gtk.FileChooserNative, "new", return_value=fake
+            ):
+                assert window._save_tab_as(tab) is True
+
+            # Имя получило расширение .txt ещё при смене фильтра.
+            assert fake.name == "документ.txt"
+            result = folder / "документ.txt"
+            assert result.exists()
+            assert not typed.exists()
+            assert result.read_text(encoding="utf-8") == "Жирный"
+            assert not result.read_bytes().startswith(b"{\\rtf")
+            assert tab.path == result
+            assert tab.save_format == "txt"
+    finally:
+        window.destroy()
+
+
 def test_native_file_dialog_filters() -> None:
     """В Windows фильтры только по расширениям — иначе GTK не вызовет IFileDialog."""
 
@@ -2134,8 +2280,8 @@ def test_find_text(app: Application) -> None:
 def test_search_bar_only_on_shortcut(app: Application) -> None:
     """Панель поиска скрыта при запуске и не открывается из меню."""
     css = (ROOT / "eves_text" / "resources" / "style.css").read_text(encoding="utf-8")
-    search_block = css.split(".search-bar {", 1)[1].split("}", 1)[0]
-    dark_block = css.split(".dark-theme .search-bar {", 1)[1].split("}", 1)[0]
+    search_block = css.split(".find-bar {", 1)[1].split("}", 1)[0]
+    dark_block = css.split(".dark-theme .find-bar {", 1)[1].split("}", 1)[0]
     assert "background-color: #ffffff" in search_block
     assert "background-color: #2b2b2b" in dark_block
 
@@ -2247,6 +2393,9 @@ if __name__ == "__main__":
     test_native_file_dialog_filters()
     test_app = test_window()
     test_formatting(test_app)
+    test_save_formats(test_app)
+    test_save_filters()
+    test_save_as_choice(test_app)
     test_drag_and_drop(test_app)
     test_com_drop_parsing()
     test_com_drop_medium_bytes_uses_kernel32()

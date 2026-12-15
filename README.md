@@ -8,8 +8,8 @@
 
 | Система | Актуальная версия |
 |---|---|
-| Linux | [**Eve's Text 0.6.66 — `.deb`**](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.66) |
-| Windows 11 | [**Eve's Text 0.6.66 — `.exe` и portable `.zip`**](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.66) |
+| Linux | [**Eve's Text 0.6.67 — `.deb`**](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.67) |
+| Windows 11 | [**Eve's Text 0.6.67 — `.exe` и portable `.zip`**](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.67) |
 
 Все версии — в [Releases](https://github.com/daniel-uv/eves-text/releases).
 
@@ -28,8 +28,9 @@
   запоминается; цвет заголовка окна меняется вместе с темой, в том числе в Windows 11
 - Панель форматирования: одно поле размера шрифта (при выделении меняет только
   выделенный текст), кнопки `B`/`I`/`U` (жирный, наклонный, подчёркнутый;
-  `Ctrl+B`/`Ctrl+I`/`Ctrl+U`), выравнивание абзацев, табуляция; оформление
-  сохраняется в RTF, обычный `.txt` остаётся чистым текстом
+  `Ctrl+B`/`Ctrl+I`/`Ctrl+U`), выравнивание абзацев, табуляция; при сохранении
+  можно выбрать TXT или RTF: в TXT попадает только текст без оформления,
+  RTF сохраняет начертание и размер
 - Меню «Настройки»: размер шрифта и выравнивание по умолчанию, выбор запоминается
 - Строка состояния: позиция курсора, кодировка, число слов и символов
 - Поиск по тексту: компактная панель появляется только по `Ctrl+F`, переход
@@ -46,11 +47,11 @@
 
 ### Linux
 
-Скачайте `.deb` из [Linux-релиза](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.66)
+Скачайте `.deb` из [Linux-релиза](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.67)
 и установите:
 
 ```bash
-sudo dpkg -i eves-text_0.6.66-1_all.deb
+sudo dpkg -i eves-text_0.6.67-1_all.deb
 eves-text
 ```
 
@@ -59,12 +60,12 @@ eves-text
 Сборка пакета:
 
 ```bash
-./packaging/build-deb.sh        # -> dist/eves-text_0.6.66-1_all.deb
+./packaging/build-deb.sh        # -> dist/eves-text_0.6.67-1_all.deb
 ```
 
 ### Windows 11
 
-В [Windows-релизе](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.66)
+В [Windows-релизе](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.67)
 есть установщик `.exe` и портативный `.zip`. Рантайм (Python, GTK, словари)
 уже включён — устанавливать ничего дополнительно не нужно.
 

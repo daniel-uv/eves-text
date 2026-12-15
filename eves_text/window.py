@@ -246,6 +246,8 @@ class DocumentTab:
         )
         self.size_tags: dict[int, Gtk.TextTag] = {}
         self.formatted = False
+        # Формат, выбранный при сохранении: "txt" или "rtf" (None — по файлу).
+        self.save_format: str | None = None
         self.bold_typing = False
         self.italic_typing = False
         self.underline_typing = False
@@ -1303,7 +1305,7 @@ class MainWindow(Gtk.ApplicationWindow):
     def _build_search_bar(self) -> Gtk.Box:
         """Панель поиска, появляющаяся по Ctrl+F."""
         bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
-        bar.get_style_context().add_class("search-bar")
+        bar.get_style_context().add_class("find-bar")
         bar.set_margin_start(6)
         bar.set_margin_end(6)
         bar.set_margin_top(2)
@@ -3646,6 +3648,11 @@ class MainWindow(Gtk.ApplicationWindow):
             tab.active_size = None
         tab.buffer.set_modified(False)
         tab.path = Path(path) if path is not None else None
+        tab.save_format = (
+            "rtf"
+            if tab.path is not None and document.is_rtf(tab.path)
+            else None
+        )
         tab.encoding = encoding
         tab.counts_cache = (-1, -1, -1)
         tab.buffer.place_cursor(tab.buffer.get_start_iter())
@@ -3717,35 +3724,96 @@ class MainWindow(Gtk.ApplicationWindow):
     def _save_tab(self, tab: DocumentTab | None) -> bool:
         if tab is None:
             return False
-        if tab.path is None or (
-            self._has_rtf_content(tab) and not document.is_rtf(tab.path)
-        ):
+        if tab.path is None:
             return self._save_tab_as(tab)
-        return self._write_tab(tab, tab.path)
+        if tab.save_format is not None:
+            return self._write_tab(tab, tab.path, fmt=tab.save_format)
+        if document.is_rtf(tab.path):
+            return self._write_tab(tab, tab.path, fmt="rtf")
+        if self._collect_spans(tab):
+            # У обычного .txt появилось оформление: предлагаем сохранить в RTF
+            # или явно отказаться от него и остаться текстом.
+            return self._save_tab_as(tab)
+        return self._write_tab(tab, tab.path, fmt="txt")
 
     def _save_tab_as(self, tab: DocumentTab | None, force_rtf: bool = False) -> bool:
         if tab is None:
             return False
+        fmt = "rtf" if self._has_rtf_content(tab, force_rtf) else "txt"
         dialog = Gtk.FileChooserNative.new(
             "Сохранить как", self, Gtk.FileChooserAction.SAVE, "_Сохранить", "_Отмена"
         )
         dialog.set_do_overwrite_confirmation(True)
-        self._add_filters(dialog)
-        if self._has_rtf_content(tab, force_rtf):
-            dialog.set_current_name(f"{tab.default_name}.rtf")
-        elif tab.path is not None:
-            dialog.set_current_name(tab.path.name)
-        else:
-            dialog.set_current_name(f"{tab.default_name}.txt")
+        rtf_filter, text_filter = self._add_save_filters(dialog)
+        dialog.set_filter(rtf_filter if fmt == "rtf" else text_filter)
         if tab.path is not None:
+            dialog.set_current_name(f"{tab.path.stem}.{fmt}")
             dialog.set_current_folder(str(tab.path.parent))
+        else:
+            dialog.set_current_name(f"{tab.default_name}.{fmt}")
+
+        def on_filter_changed(*_args) -> None:
+            # При смене «Типа файла» меняем расширение в поле имени, чтобы
+            # пользователь сразу видел, куда и в каком формате сохранит.
+            current = dialog.get_current_name()
+            if not current:
+                return
+            selected = dialog.get_filter()
+            new_fmt = None
+            if selected is rtf_filter:
+                new_fmt = "rtf"
+            elif selected is text_filter:
+                new_fmt = "txt"
+            if new_fmt is None:
+                return
+            dialog.set_current_name(
+                self._with_format_suffix(Path(current), new_fmt).name
+            )
+
+        dialog.connect("notify::filter", on_filter_changed)
 
         response = dialog.run()
         path = dialog.get_filename()
+        chosen = dialog.get_filter()
         dialog.destroy()
         if response != Gtk.ResponseType.ACCEPT or not path:
             return False
-        return self._write_tab(tab, Path(path))
+        # Формат выбирается фильтром «Тип файла»; расширение приводим к нему,
+        # чтобы RTF не попал в .txt и наоборот.
+        if chosen is rtf_filter:
+            fmt = "rtf"
+        elif chosen is text_filter:
+            fmt = "txt"
+        typed = Path(path)
+        target = self._with_format_suffix(typed, fmt)
+        if target != typed and target.exists() and not self._confirm_replace(target):
+            return False
+        return self._write_tab(tab, target, fmt=fmt)
+
+    @staticmethod
+    def _with_format_suffix(path: Path, fmt: str) -> Path:
+        wanted = ".rtf" if fmt == "rtf" else ".txt"
+        if path.suffix.lower() == wanted:
+            return path
+        if not path.suffix:
+            return path.with_name(path.name + wanted)
+        return path.with_suffix(wanted)
+
+    def _confirm_replace(self, path: Path) -> bool:
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            buttons=Gtk.ButtonsType.NONE,
+            text=f"Файл «{path.name}» уже существует. Заменить?",
+        )
+        dialog.add_button("Отмена", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Заменить", Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.CANCEL)
+        self._watch_dark_titlebar(dialog)
+        response = dialog.run()
+        dialog.destroy()
+        return response == Gtk.ResponseType.OK
 
     def _has_rtf_content(self, tab: DocumentTab, force_rtf: bool = False) -> bool:
         """Нужно ли сохранять вкладку как RTF (есть оформление или был RTF)."""
@@ -3753,16 +3821,33 @@ class MainWindow(Gtk.ApplicationWindow):
             return True
         return bool(tab.path is not None and document.is_rtf(tab.path))
 
-    def _write_tab(self, tab: DocumentTab, path: Path) -> bool:
-        spans = self._collect_spans(tab)
+    def _write_tab(
+        self, tab: DocumentTab, path: Path, fmt: str | None = None
+    ) -> bool:
+        """Записать вкладку в TXT или RTF.
+
+        ``fmt=None`` означает «по расширению»: .rtf — с оформлением,
+        остальное — чистый текст.
+        """
+        path = Path(path)
+        if fmt is None:
+            fmt = "rtf" if document.is_rtf(path) else "txt"
+        text = self.get_text(tab)
+        spans = self._collect_spans(tab) if fmt == "rtf" else []
         try:
-            document.write_document(
-                path, self.get_text(tab), spans, default_size=self._font_size
-            )
+            if fmt == "rtf":
+                document.write_document(
+                    path, text, spans, default_size=self._font_size
+                )
+            else:
+                # В TXT попадает только текст: теги начертания, размера и
+                # выравнивания не переносятся и не искажают содержимое.
+                document.write_text(path, text)
         except OSError as exc:
             self._show_error("Не удалось сохранить файл", str(exc))
             return False
-        tab.path = Path(path)
+        tab.path = path
+        tab.save_format = fmt
         tab.formatted = bool(spans)
         tab.buffer.set_modified(False)
         self._update_tab_label(tab)
@@ -3796,6 +3881,22 @@ class MainWindow(Gtk.ApplicationWindow):
         all_filter.set_name("Все файлы")
         all_filter.add_pattern("*")
         dialog.add_filter(all_filter)
+
+    @staticmethod
+    def _add_save_filters(
+        dialog: Gtk.FileChooserNative,
+    ) -> tuple[Gtk.FileFilter, Gtk.FileFilter]:
+        """Фильтры сохранения: выбор формата TXT или RTF."""
+        rtf_filter = Gtk.FileFilter()
+        rtf_filter.set_name("Форматированный текст (RTF)")
+        rtf_filter.add_pattern("*.rtf")
+        dialog.add_filter(rtf_filter)
+
+        text_filter = Gtk.FileFilter()
+        text_filter.set_name("Текстовый документ (TXT)")
+        text_filter.add_pattern("*.txt")
+        dialog.add_filter(text_filter)
+        return rtf_filter, text_filter
 
     # ------------------------------------------------------------- edit ops
 
