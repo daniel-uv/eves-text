@@ -2348,7 +2348,7 @@ def test_search_bar_only_on_shortcut(app: Application) -> None:
 
 
 def test_ai_menu(app: Application) -> None:
-    """В меню «ИИ» только скачивание модели и открытие папки моделей."""
+    """В меню «ИИ»: скачать, выбрать активную модель и открыть папку."""
     window = MainWindow(application=app)
     try:
         ai_menu = None
@@ -2363,16 +2363,405 @@ def test_ai_menu(app: Application) -> None:
             for child in ai_menu.get_children()
             if child.get_label()
         ]
-        assert labels == ["Скачать модель", "Открыть папку с моделями"]
+        assert labels == [
+            "Скачать модель",
+            "Выбрать модель…",
+            "Открыть папку с моделями",
+        ]
 
         # Папка моделей всегда задана: отдельной службе Ollama она нужна
         # при первом запуске, а системная Ollama больше не используется.
         assert window._models_dir
 
         assert window.lookup_action("ai-download") is not None
+        assert window.lookup_action("ai-choose-model") is not None
         assert window.lookup_action("ai-open-folder") is not None
         assert window.lookup_action("ai-system") is None
         assert window.lookup_action("ai-models-dir") is None
+    finally:
+        window.destroy()
+
+
+def test_downloaded_models() -> None:
+    """Список моделей строится по манифестам папки моделей."""
+    from eves_text.ollama_server import list_downloaded_models
+
+    with tempfile.TemporaryDirectory() as tmp:
+        models_dir = Path(tmp)
+        manifests = models_dir / "manifests"
+        files = (
+            "registry.ollama.ai/library/qwen2.5/0.5b",
+            "registry.ollama.ai/library/qwen2.5/3b",
+            "registry.ollama.ai/library/gemma3/latest",
+            "registry.ollama.ai/user/custom-model/v1",
+            "example.com/team/model/v2",
+        )
+        for relative in files:
+            path = manifests / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}", encoding="utf-8")
+
+        # Скрытые записи, папки вместо тегов и имена без тега пропускаются.
+        hidden = manifests / ".hidden" / "library" / "x" / "latest"
+        hidden.parent.mkdir(parents=True)
+        hidden.write_text("{}", encoding="utf-8")
+        (manifests / "registry.ollama.ai" / "library" / "broken").mkdir(
+            parents=True
+        )
+        dot_tag = manifests / "registry.ollama.ai" / "library" / "qwen2.5" / ".DS_Store"
+        dot_tag.write_text("", encoding="utf-8")
+        folder_tag = manifests / "registry.ollama.ai" / "library" / "qwen2.5" / "dir"
+        folder_tag.mkdir()
+
+        assert list_downloaded_models(models_dir) == [
+            "example.com/team/model:v2",
+            "gemma3:latest",
+            "qwen2.5:0.5b",
+            "qwen2.5:3b",
+            "user/custom-model:v1",
+        ]
+        assert list_downloaded_models(models_dir / "нет") == []
+        assert list_downloaded_models(Path(tmp) / "пусто") == []
+
+
+def test_choose_model(app: Application) -> None:
+    """Диалог «Выбрать модель» показывает скачанные и сохраняет выбор."""
+    from eves_text import ai_check
+    from eves_text import settings as user_settings
+
+    with tempfile.TemporaryDirectory() as tmp:
+        models_dir = Path(tmp)
+        for relative in (
+            "registry.ollama.ai/library/qwen2.5/0.5b",
+            "registry.ollama.ai/library/gemma3/latest",
+            "registry.ollama.ai/library/llama3.2/3b",
+        ):
+            path = models_dir / "manifests" / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("{}", encoding="utf-8")
+
+        original_load = user_settings.load
+        original_save = user_settings.save
+        saved: list[dict] = []
+        user_settings.load = lambda: {
+            "model": "qwen2.5:0.5b",
+            "models_dir": str(models_dir),
+        }
+        user_settings.save = lambda data: saved.append(dict(data))
+
+        window = MainWindow(application=app)
+        try:
+            assert window._model_name == "qwen2.5:0.5b"
+
+            def find_model_dialog() -> Gtk.Dialog:
+                dialogs = [
+                    widget
+                    for widget in Gtk.Window.list_toplevels()
+                    if isinstance(widget, Gtk.Dialog)
+                    and widget.get_title() == "Выбрать модель"
+                ]
+                assert len(dialogs) == 1, dialogs
+                return dialogs[0]
+
+            def find_listbox(widget: Gtk.Widget) -> Gtk.ListBox | None:
+                if isinstance(widget, Gtk.ListBox):
+                    return widget
+                if isinstance(widget, Gtk.Container):
+                    for child in widget.get_children():
+                        found = find_listbox(child)
+                        if found is not None:
+                            return found
+                return None
+
+            with mock.patch.object(window, "_managed_ollama") as managed:
+                managed.running.return_value = False
+                window.action_ai_choose_model()
+                dialog = find_model_dialog()
+                listbox = find_listbox(dialog.get_content_area())
+                assert listbox is not None
+                rows = listbox.get_children()
+                assert [row.get_child().get_children()[0].get_text() for row in rows] == [
+                    "gemma3:latest",
+                    "llama3.2:3b",
+                    "qwen2.5:0.5b",
+                ]
+                # Текущая модель выбрана заранее, а рядом стоит пометка.
+                selected = listbox.get_selected_row()
+                assert selected is rows[2]
+                assert [label.get_text() for label in selected.get_child().get_children()] == [
+                    "qwen2.5:0.5b",
+                    "текущая",
+                ]
+
+                # Отмена ничего не меняет.
+                listbox.select_row(rows[0])
+                dialog.response(Gtk.ResponseType.CANCEL)
+                while Gtk.events_pending():
+                    Gtk.main_iteration()
+                assert window._model_name == "qwen2.5:0.5b"
+                assert saved == []
+
+                # Выбор другой модели сохраняется и доходит до ai_check.
+                window.action_ai_choose_model()
+                dialog = find_model_dialog()
+                listbox = find_listbox(dialog.get_content_area())
+                assert listbox is not None
+                rows = listbox.get_children()
+                listbox.select_row(rows[0])  # gemma3:latest
+                dialog.response(Gtk.ResponseType.OK)
+                while Gtk.events_pending():
+                    Gtk.main_iteration()
+
+                assert window._model_name == "gemma3:latest"
+                assert ai_check.MODEL_NAME == "gemma3:latest"
+                assert saved[-1]["model"] == "gemma3:latest"
+                assert saved[-1]["models_dir"] == str(models_dir)
+                assert "gemma3:latest" in window.message_label.get_text()
+
+                # Синоним без :latest считается той же моделью.
+                window._apply_active_model("gemma3")
+                assert window._model_name == "gemma3:latest"
+                assert len(saved) == 1
+
+                # Пустая папка: показываем уведомление, диалог не открываем.
+                window._models_dir = str(models_dir / "пусто")
+                with mock.patch.object(window, "_show_notice") as notice:
+                    window.action_ai_choose_model()
+                assert notice.call_count == 1
+                assert notice.call_args.args[0] == "Выбор модели"
+                assert "нет скачанных моделей" in notice.call_args.args[1]
+                assert not [
+                    widget
+                    for widget in Gtk.Window.list_toplevels()
+                    if isinstance(widget, Gtk.Dialog)
+                    and widget.get_title() == "Выбрать модель"
+                ]
+        finally:
+            window.destroy()
+            user_settings.load = original_load
+            user_settings.save = original_save
+
+
+def test_ollama_setup() -> None:
+    """Ollama скачивается в папку приложения, проверяется и распаковывается."""
+    import hashlib
+    import http.server
+    import shutil as _shutil
+    import subprocess
+    import threading
+    import zipfile
+
+    from eves_text import ollama_setup
+    from eves_text.window import pull_status_text
+
+    assert pull_status_text("ollama_download") == "Скачиваю Ollama…"
+    assert pull_status_text("ollama_verify") == "Проверяю контрольную сумму Ollama…"
+    assert pull_status_text("ollama_extract") == "Распаковываю Ollama…"
+
+    assert ollama_setup.parse_sha256sum(
+        "00  ./a.zip\n" + "ab" * 32 + "  ./ollama-linux-amd64.tar.zst\n",
+        "ollama-linux-amd64.tar.zst",
+    ) == "ab" * 32
+    try:
+        ollama_setup.parse_sha256sum("ab  ./a.zip\n", "b.zip")
+    except ollama_setup.OllamaSetupError:
+        pass
+    else:
+        raise AssertionError("отсутствие файла в sha256sum.txt должно быть ошибкой")
+
+    # Архив Windows — обычный zip; выход за пределы папки запрещён.
+    with tempfile.TemporaryDirectory() as tmp_zip:
+        zip_path = Path(tmp_zip) / "ollama-windows-amd64.zip"
+        with zipfile.ZipFile(zip_path, "w") as bundle:
+            bundle.writestr("ollama.exe", b"exe")
+            bundle.writestr("lib/ollama/ggml.dll", b"dll")
+        dest = Path(tmp_zip) / "out"
+        ollama_setup.extract_archive(zip_path, dest)
+        assert (dest / "ollama.exe").read_bytes() == b"exe"
+        assert (dest / "lib" / "ollama" / "ggml.dll").read_bytes() == b"dll"
+
+        bad = Path(tmp_zip) / "bad.zip"
+        with zipfile.ZipFile(bad, "w") as bundle:
+            bundle.writestr("../escape.txt", b"x")
+        try:
+            ollama_setup.extract_archive(bad, Path(tmp_zip) / "bad")
+        except ollama_setup.OllamaSetupError:
+            pass
+        else:
+            raise AssertionError("путь с .. в архиве должен отклоняться")
+
+    if sys.platform == "win32":
+        return
+    if _shutil.which("zstd") is None or _shutil.which("tar") is None:
+        return
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        old_xdg = os.environ.get("XDG_DATA_HOME")
+        old_base = ollama_setup.RELEASE_BASE
+        os.environ["XDG_DATA_HOME"] = str(root / "data")
+        try:
+            src = root / "src"
+            (src / "bin").mkdir(parents=True)
+            (src / "lib" / "ollama").mkdir(parents=True)
+            exe = src / "bin" / "ollama"
+            exe.write_text("#!/bin/sh\necho ollama\n", encoding="utf-8")
+            exe.chmod(0o755)
+            (src / "lib" / "ollama" / "libggml.so").write_bytes(b"lib")
+            asset = ollama_setup.asset_name()
+            archive = root / asset
+            subprocess.run(
+                ["tar", "--zstd", "-cf", str(archive), "-C", str(src), "."],
+                check=True,
+            )
+            data = archive.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            served = {
+                asset: data,
+                "sha256sum.txt": f"{digest}  ./{asset}\n".encode("utf-8"),
+            }
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def log_message(self, *_args) -> None:
+                    pass
+
+                def do_GET(self) -> None:
+                    payload = served.get(self.path.lstrip("/"))
+                    if payload is None:
+                        self.send_error(404)
+                        return
+                    start = 0
+                    header = self.headers.get("Range")
+                    if header and header.startswith("bytes="):
+                        start = int(header.split("=", 1)[1].split("-", 1)[0])
+                        if start >= len(payload):
+                            self.send_response(416)
+                            self.send_header(
+                                "Content-Range", f"bytes */{len(payload)}"
+                            )
+                            self.end_headers()
+                            return
+                        self.send_response(206)
+                        self.send_header(
+                            "Content-Range",
+                            f"bytes {start}-{len(payload) - 1}/{len(payload)}",
+                        )
+                    else:
+                        self.send_response(200)
+                    body = payload[start:]
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                ollama_setup.RELEASE_BASE = (
+                    f"http://127.0.0.1:{server.server_address[1]}"
+                )
+                downloads = ollama_setup.data_dir() / "downloads"
+                downloads.mkdir(parents=True, exist_ok=True)
+                part = downloads / (asset + ".part")
+
+                # Испорченный недокачанный файл: после проверки суммы
+                # загрузка повторяется с нуля и завершается успешно.
+                part.write_bytes(b"x" * (len(data) // 2))
+                assert ollama_setup.ensure_ollama() == str(
+                    ollama_setup.managed_executable()
+                )
+                assert not part.exists()
+
+                # Недокачанный архив: загрузка продолжится с середины.
+                _shutil.rmtree(ollama_setup.runtime_dir())
+                part.write_bytes(data[: len(data) // 2])
+
+                events: list[tuple[str, int, int]] = []
+                result = ollama_setup.ensure_ollama(
+                    progress=lambda *args: events.append(args)
+                )
+                assert result == str(ollama_setup.managed_executable())
+                installed = Path(result)
+                assert installed.is_file()
+                assert os.access(installed, os.X_OK)
+                assert (
+                    ollama_setup.runtime_dir() / "lib" / "ollama" / "libggml.so"
+                ).is_file()
+                assert not part.exists()
+                assert any(e[0] == "ollama_download" for e in events)
+                assert any(e[0] == "ollama_verify" for e in events)
+                assert any(e[0] == "ollama_extract" for e in events)
+                # Повторный вызов использует установленную копию и не ходит в сеть.
+                ollama_setup.RELEASE_BASE = "http://127.0.0.1:1"
+                assert ollama_setup.ensure_ollama() == result
+            finally:
+                server.shutdown()
+                server.server_close()
+                ollama_setup.RELEASE_BASE = old_base
+        finally:
+            if old_xdg is None:
+                os.environ.pop("XDG_DATA_HOME", None)
+            else:
+                os.environ["XDG_DATA_HOME"] = old_xdg
+
+
+def test_pull_installs_ollama(app: Application) -> None:
+    """Перед скачиванием модели приложение ставит Ollama, если её нет."""
+    import threading
+
+    window = MainWindow(application=app)
+    try:
+        calls: list[dict] = []
+        pulled: list[str] = []
+
+        def fake_ensure(**kwargs):
+            calls.append(kwargs)
+            kwargs["progress"]("ollama_download", 1, 2)
+            return "/tmp/fake-ollama"
+
+        def fake_pull(**kwargs):
+            pulled.append(kwargs["model"])
+            return True
+
+        from contextlib import ExitStack
+
+        with ExitStack() as stack:
+            stack.enter_context(
+                mock.patch("eves_text.window.find_ollama", return_value=None)
+            )
+            stack.enter_context(
+                mock.patch(
+                    "eves_text.window.ensure_ollama", side_effect=fake_ensure
+                )
+            )
+            stack.enter_context(
+                mock.patch.object(
+                    window, "_ensure_backend", return_value="http://127.0.0.1:1"
+                )
+            )
+            stack.enter_context(
+                mock.patch("eves_text.ai_check.pull_model", side_effect=fake_pull)
+            )
+            stack.enter_context(mock.patch("eves_text.window.GLib.idle_add"))
+            # Диалог должен создаваться и при отсутствии Ollama.
+            window._build_pull_dialog()
+            dialog = window._ai_pull_dialog
+            assert dialog is not None
+            assert window._ai_pull_detail is not None
+            assert "Ollama не найдена" in window._ai_pull_detail.get_text()
+            assert window._ai_pull_title.get_text() == "Скачиваю Ollama…"
+            dialog.destroy()
+            window._ai_pull_dialog = None
+            window._ai_pull_title = None
+            window._ai_pull_progress = None
+            window._ai_pull_detail = None
+            window._ai_pull_cancel = threading.Event()
+            window._ai_pull_worker()
+
+        assert len(calls) == 1
+        assert calls[0]["cancel"] is window._ai_pull_cancel
+        assert callable(calls[0]["progress"])
+        assert pulled == [window._model_name]
     finally:
         window.destroy()
 
@@ -2413,5 +2802,9 @@ if __name__ == "__main__":
     test_find_text(test_app)
     test_search_bar_only_on_shortcut(test_app)
     test_ai_menu(test_app)
+    test_downloaded_models()
+    test_choose_model(test_app)
+    test_ollama_setup()
+    test_pull_installs_ollama(test_app)
     test_settings(test_app)
     print("OK: smoke test пройден")

@@ -8,8 +8,8 @@
 
 | Система | Актуальная версия |
 |---|---|
-| Linux | [**Eve's Text 0.6.67 — `.deb`**](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.67) |
-| Windows 11 | [**Eve's Text 0.6.67 — `.exe` и portable `.zip`**](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.67) |
+| Linux | [**Eve's Text 0.6.68 — `.deb`**](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.68) |
+| Windows 11 | [**Eve's Text 0.6.68 — `.exe` и portable `.zip`**](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.68) |
 
 Все версии — в [Releases](https://github.com/daniel-uv/eves-text/releases).
 
@@ -47,11 +47,11 @@
 
 ### Linux
 
-Скачайте `.deb` из [Linux-релиза](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.67)
+Скачайте `.deb` из [Linux-релиза](https://github.com/daniel-uv/eves-text/releases/tag/v0.6.68)
 и установите:
 
 ```bash
-sudo dpkg -i eves-text_0.6.67-1_all.deb
+sudo dpkg -i eves-text_0.6.68-1_all.deb
 eves-text
 ```
 
@@ -60,12 +60,12 @@ eves-text
 Сборка пакета:
 
 ```bash
-./packaging/build-deb.sh        # -> dist/eves-text_0.6.67-1_all.deb
+./packaging/build-deb.sh        # -> dist/eves-text_0.6.68-1_all.deb
 ```
 
 ### Windows 11
 
-В [Windows-релизе](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.67)
+В [Windows-релизе](https://github.com/daniel-uv/eves-text/releases/tag/win-v0.6.68)
 есть установщик `.exe` и портативный `.zip`. Рантайм (Python, GTK, словари)
 уже включён — устанавливать ничего дополнительно не нужно.
 
@@ -93,17 +93,19 @@ python3 -m eves_text --version
 Модель скачивается только вручную: меню **«ИИ» → «Скачать модель»**. Там же
 выбирается модель и папка для хранения. Например:
 `qwen2.5:7b-instruct` — лучшее качество, `qwen2.5:0.5b` — самая лёгкая.
+Активную модель из уже скачанных можно сменить в меню **«ИИ» → «Выбрать
+модель…»** — выбор запоминается в настройках.
 
 Приложение запускает отдельную службу Ollama на свободном порту и не меняет
-системную. Папку для моделей можно указать только при скачивании — в окне
+системную. Если Ollama не установлена в системе, при первом скачивании модели
+приложение само скачает официальную сборку Ollama (~1,8 ГБ, после распаковки
+около 5 ГБ) в `~/.local/share/eves-text/ollama`, проверит контрольную сумму и
+запустит её оттуда — вручную устанавливать Ollama не нужно. Для распаковки
+нужен `zstd` (в Linux Mint и Ubuntu он уже установлен).
+
+Папку для моделей можно указать только при скачивании — в окне
 **«ИИ» → «Скачать модель»**. Открыть её позже: **«ИИ» → «Открыть папку с
 моделями»**.
-
-Установка Ollama (если её нет):
-
-```bash
-curl -fsSL https://ollama.com/install.sh | sh
-```
 
 ## Горячие клавиши
 

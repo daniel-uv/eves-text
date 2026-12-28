@@ -7,6 +7,8 @@
 
 menu,
 .menu,
+popover,
+popover.background,
 window.popup,
 combobox,
 combobox button,
@@ -14,7 +16,69 @@ treeview,
 scrolledwindow,
 viewport,
 dialog,
+messagedialog,
+aboutdialog,
+filechooser,
 tooltip {
+  background-color: #2b2b2b;
+  background-image: none;
+  color: #e3e3e3;
+  border-color: #4a4a4a;
+}
+
+/* Содержимое всплывающих подсказок и списков в поповерах. */
+popover list,
+popover list row,
+popover label {
+  background-color: transparent;
+  background-image: none;
+  color: #e3e3e3;
+}
+
+popover list row:hover,
+popover list row:selected {
+  background-color: #3a3a3a;
+  background-image: none;
+  color: #ffffff;
+}
+
+/* Список моделей в диалоге выбора активной модели (у GtkListBox CSS-узел
+   называется list, а не listbox). */
+dialog list,
+dialog list row {
+  background-color: #2b2b2b;
+  background-image: none;
+  color: #e3e3e3;
+  border-color: #4a4a4a;
+}
+
+dialog list row:hover {
+  background-color: #3a3a3a;
+  background-image: none;
+  color: #ffffff;
+}
+
+dialog list row:selected,
+dialog list row:selected:hover,
+dialog list row:selected:focus {
+  background-color: #46545c;
+  background-image: none;
+  color: #ffffff;
+}
+
+dialog list row label {
+  color: #e3e3e3;
+}
+
+dialog list row:selected label {
+  color: #ffffff;
+}
+
+/* Списки «других мест» и сетевых расположений в файловом диалоге. */
+filechooser frame,
+filechooser placesview,
+filechooser placesview list,
+filechooser placesview viewport {
   background-color: #2b2b2b;
   background-image: none;
   color: #e3e3e3;
@@ -70,6 +134,19 @@ entry:focus {
   border-color: #8a8a8a;
 }
 
+combobox button:hover {
+  background-color: #3a3a3a;
+  background-image: none;
+  border-color: #6a6a6a;
+}
+
+combobox button:active,
+combobox button:checked {
+  background-color: #2f2f2f;
+  background-image: none;
+  border-color: #6a6a6a;
+}
+
 /* Строка «Имя» в диалоге сохранения/открытия GTK помечена классом
    search-bar: когда-то он совпадал с классом нашей панели поиска и получал
    её белый фон. Теперь панель называется find-bar, а строку диалога красим
@@ -85,9 +162,306 @@ placeholder {
 }
 
 dialog headerbar,
+messagedialog headerbar,
+aboutdialog headerbar {
+  background-color: #1f2020;
+  background-image: none;
+  border-color: #3a3a3a;
+  box-shadow: none;
+  color: #e3e3e3;
+  text-shadow: none;
+}
+
 dialog actionbar {
   background-color: #1f2020;
+  background-image: none;
   color: #e3e3e3;
+}
+
+dialog headerbar label,
+messagedialog headerbar label,
+aboutdialog headerbar label,
+messagedialog label {
+  color: #e3e3e3;
+}
+
+dialog headerbar button,
+messagedialog headerbar button,
+aboutdialog headerbar button {
+  background-color: transparent;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+  color: #e3e3e3;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+dialog headerbar button:hover,
+messagedialog headerbar button:hover,
+aboutdialog headerbar button:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  background-image: none;
+  color: #ffffff;
+}
+
+dialog headerbar button:active,
+dialog headerbar button:checked,
+messagedialog headerbar button:active,
+aboutdialog headerbar button:active {
+  background-color: rgba(255, 255, 255, 0.20);
+  background-image: none;
+  color: #ffffff;
+}
+
+dialog headerbar button:disabled,
+messagedialog headerbar button:disabled,
+aboutdialog headerbar button:disabled {
+  background-color: transparent;
+  background-image: none;
+  color: #7a7a7a;
+}
+
+/* Кнопки действий диалогов и обычные кнопки в их содержимом (например,
+   «Выбрать…» в окне скачивания модели). При светлой системной теме GTK
+   рисует их светлым градиентом, поэтому цвет и фон задаём целиком. */
+.dialog-action-area button,
+button.dialog-button {
+  background-color: #3a3a3a;
+  background-image: none;
+  color: #e3e3e3;
+  border-color: #5a5a5a;
+  box-shadow: none;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+  outline-color: #8a8a8a;
+}
+
+.dialog-action-area button label,
+button.dialog-button label {
+  color: #e3e3e3;
+}
+
+.dialog-action-area button:hover,
+button.dialog-button:hover {
+  background-color: #484848;
+  background-image: none;
+  color: #ffffff;
+  border-color: #6a6a6a;
+}
+
+.dialog-action-area button:hover label,
+button.dialog-button:hover label {
+  color: #ffffff;
+}
+
+.dialog-action-area button:active,
+.dialog-action-area button:checked,
+button.dialog-button:active,
+button.dialog-button:checked {
+  background-color: #2f2f2f;
+  background-image: none;
+  color: #ffffff;
+  border-color: #7a7a7a;
+  box-shadow: none;
+}
+
+.dialog-action-area button:active label,
+button.dialog-button:active label {
+  color: #ffffff;
+}
+
+.dialog-action-area button:focus,
+button.dialog-button:focus {
+  border-color: #8a8a8a;
+  box-shadow: inset 0 0 0 1px #8a8a8a;
+}
+
+.dialog-action-area button:disabled,
+button.dialog-button:disabled {
+  background-color: #333333;
+  background-image: none;
+  color: #7a7a7a;
+  border-color: #444444;
+  box-shadow: none;
+}
+
+.dialog-action-area button:disabled label,
+button.dialog-button:disabled label {
+  color: #7a7a7a;
+}
+
+/* Диалог выбора файла: панель пути, заголовки столбцов и боковая панель. */
+filechooser #pathbarbox {
+  background-color: #2b2b2b;
+  background-image: none;
+  border-bottom-color: #3a3a3a;
+}
+
+filechooser .dialog-action-box {
+  border-top-color: #3a3a3a;
+}
+
+filechooser .path-bar button,
+filechooser .path-bar button.text-button,
+filechooser .path-bar button.image-button,
+filechooser button.toggle.popup {
+  background-color: #3a3a3a;
+  background-image: none;
+  color: #e3e3e3;
+  border-color: #5a5a5a;
+  box-shadow: none;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+filechooser .path-bar button label {
+  color: #e3e3e3;
+}
+
+filechooser .path-bar button:hover,
+filechooser button.toggle.popup:hover {
+  background-color: #484848;
+  background-image: none;
+  color: #ffffff;
+  border-color: #6a6a6a;
+}
+
+filechooser .path-bar button:hover label {
+  color: #ffffff;
+}
+
+filechooser .path-bar button:active,
+filechooser .path-bar button:checked,
+filechooser button.toggle.popup:active,
+filechooser button.toggle.popup:checked {
+  background-color: #242424;
+  background-image: none;
+  color: #ffffff;
+  border-color: #6a6a6a;
+  box-shadow: none;
+}
+
+filechooser .path-bar button:active label,
+filechooser .path-bar button:checked label {
+  color: #ffffff;
+}
+
+filechooser .path-bar button:disabled,
+filechooser button.toggle.popup:disabled {
+  background-color: #333333;
+  background-image: none;
+  color: #7a7a7a;
+  border-color: #444444;
+}
+
+filechooser .path-bar button:disabled label {
+  color: #7a7a7a;
+}
+
+treeview.view header button,
+treeview.view header button:hover,
+treeview.view header button:active,
+treeview.view header button:disabled {
+  background-image: none;
+  border-color: #4a4a4a;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+treeview.view header button {
+  background-color: #333333;
+  color: #c7c7c7;
+}
+
+treeview.view header button label {
+  color: #c7c7c7;
+}
+
+treeview.view header button:hover {
+  background-color: #3c3c3c;
+  color: #ffffff;
+}
+
+treeview.view header button:hover label {
+  color: #ffffff;
+}
+
+treeview.view header button:active {
+  background-color: #2b2b2b;
+  color: #ffffff;
+}
+
+treeview.view header button:disabled {
+  background-color: #2f2f2f;
+  color: #7a7a7a;
+}
+
+placessidebar,
+placessidebar list,
+placessidebar viewport,
+placessidebar row {
+  background-color: #2b2b2b;
+  background-image: none;
+  color: #e3e3e3;
+}
+
+placessidebar row:hover {
+  background-color: #333333;
+  background-image: none;
+}
+
+placessidebar row:selected,
+placessidebar row:selected:hover,
+placessidebar row:selected:active {
+  background-color: #3a3a3a;
+  background-image: none;
+  color: #ffffff;
+}
+
+placessidebar row:selected label,
+placessidebar row:selected image {
+  color: #ffffff;
+}
+
+placessidebar row:disabled,
+placessidebar row:disabled label {
+  color: #7a7a7a;
+}
+
+placessidebar row.sidebar-new-bookmark-row,
+placessidebar row.sidebar-new-bookmark-row label,
+placessidebar row.sidebar-new-bookmark-row image {
+  color: #e3e3e3;
+}
+
+button.sidebar-button {
+  background-color: transparent;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+  color: #e3e3e3;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+button.sidebar-button:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  background-image: none;
+  color: #ffffff;
+}
+
+button.sidebar-button:active,
+button.sidebar-button:checked {
+  background-color: rgba(255, 255, 255, 0.20);
+  background-image: none;
+  color: #ffffff;
+}
+
+button.sidebar-button:disabled {
+  background-color: transparent;
+  background-image: none;
+  color: #7a7a7a;
 }
 
 /* Полоса вкладок должна быть темнее поля ввода и неактивных вкладок:

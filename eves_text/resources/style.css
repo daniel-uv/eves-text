@@ -3,18 +3,59 @@ window.background.csd {
   box-shadow: none;
 }
 
+/* При светлой системной теме рамка вокруг окна и фон окна не должны
+   оставаться светлыми, когда включена тёмная тема приложения. */
+window.background.dark-theme {
+  background-color: #1f2020;
+  background-image: none;
+  color: #e3e3e3;
+}
+
 headerbar.app-titlebar {
   min-height: 32px;
   padding: 0 6px;
   border: none;
   box-shadow: none;
   background-color: #dee1e6;
+  background-image: none;
   color: #202124;
+  text-shadow: none;
 }
 
 .dark-theme headerbar.app-titlebar {
   background-color: #1f2020;
+  background-image: none;
+  border: none;
+  box-shadow: none;
   color: #e3e3e3;
+  text-shadow: none;
+}
+
+.dark-theme headerbar.app-titlebar label,
+.dark-theme headerbar.app-titlebar .title {
+  color: #e3e3e3;
+}
+
+.dark-theme headerbar.app-titlebar button {
+  background-color: transparent;
+  background-image: none;
+  border-color: transparent;
+  box-shadow: none;
+  color: #e3e3e3;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+}
+
+.dark-theme headerbar.app-titlebar button:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  background-image: none;
+  color: #ffffff;
+}
+
+.dark-theme headerbar.app-titlebar button:active {
+  background-color: rgba(255, 255, 255, 0.20);
+  background-image: none;
+  color: #ffffff;
 }
 
 /* Выпадающие меню и списки в светлой теме: текст читается независимо

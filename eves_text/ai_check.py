@@ -104,6 +104,11 @@ def _model_matches(name: str, model: str) -> bool:
     return False
 
 
+def models_match(first: str, second: str) -> bool:
+    """Одинаковые ли модели с учётом подразумеваемого тега :latest."""
+    return _model_matches(first, second) or _model_matches(second, first)
+
+
 def model_state(model: str | None = None) -> str:
     """Состояние модели: «installed», «missing» или «offline».
 

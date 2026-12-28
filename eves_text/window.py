@@ -46,6 +46,13 @@ from .ollama_server import (  # noqa: E402
     ManagedOllama,
     OllamaStartError,
     default_models_dir,
+    list_downloaded_models,
+)
+from .ollama_setup import (  # noqa: E402
+    OllamaSetupCancelled,
+    OllamaSetupError,
+    ensure_ollama,
+    find_ollama,
 )
 from .spellcheck import SpellCheck  # noqa: E402
 
@@ -164,6 +171,9 @@ def _fmt_bytes(value: int) -> str:
 
 # Статусы Ollama при скачивании модели -> подписи для человека.
 PULL_STATUSES = {
+    "ollama_download": "Скачиваю Ollama…",
+    "ollama_verify": "Проверяю контрольную сумму Ollama…",
+    "ollama_extract": "Распаковываю Ollama…",
     "pulling manifest": "Получаю описание модели…",
     "verifying sha256 digest": "Проверяю контрольную сумму…",
     "writing manifest": "Завершаю установку…",
@@ -1441,13 +1451,13 @@ class MainWindow(Gtk.ApplicationWindow):
         # Плюс и минус стоят рядом, сразу за ними — поле с размером шрифта.
         font_buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.font_larger = self._tool_button(
-            "zoom-in-symbolic", "Увеличить шрифт выделенного текста"
+            "list-add-symbolic", "Увеличить шрифт выделенного текста"
         )
         self.font_larger.connect("clicked", lambda *_: self._change_font_size(1))
         font_buttons.pack_start(self.font_larger, False, False, 0)
 
         self.font_smaller = self._tool_button(
-            "zoom-out-symbolic", "Уменьшить шрифт выделенного текста"
+            "list-remove-symbolic", "Уменьшить шрифт выделенного текста"
         )
         self.font_smaller.connect("clicked", lambda *_: self._change_font_size(-1))
         font_buttons.pack_start(self.font_smaller, False, False, 0)
@@ -1588,6 +1598,7 @@ class MainWindow(Gtk.ApplicationWindow):
         ai_menu = Gtk.Menu()
         ai_item.set_submenu(ai_menu)
         ai_menu.append(self._item("_Скачать модель", "win.ai-download"))
+        ai_menu.append(self._item("_Выбрать модель…", "win.ai-choose-model"))
         ai_menu.append(
             self._item("Открыть папку _с моделями", "win.ai-open-folder")
         )
@@ -1685,6 +1696,7 @@ class MainWindow(Gtk.ApplicationWindow):
             ("select-all", self.action_select_all, ["<Primary>a"]),
             ("quit", self.action_quit, ["<Primary>q"]),
             ("ai-download", self.action_ai_download, []),
+            ("ai-choose-model", self.action_ai_choose_model, []),
             ("ai-open-folder", self.action_ai_open_folder, []),
         ]
         for name, handler, accels in entries:
@@ -2457,7 +2469,9 @@ class MainWindow(Gtk.ApplicationWindow):
             self._show_message("Ollama не запущена", seconds=10)
             details = (
                 "Не удалось подключиться к отдельной службе Ollama.\n"
-                "Проверьте, что Ollama установлена: https://ollama.com"
+                "Выберите «ИИ» → «Скачать модель» — приложение скачает "
+                "Ollama само, если её нет, либо установите её с "
+                "https://ollama.com."
             )
             self._show_notice("ИИ недоступен", details)
             return False
@@ -2654,7 +2668,10 @@ class MainWindow(Gtk.ApplicationWindow):
         explanation = Gtk.Label(
             label=(
                 "Модель будет сохранена в выбранную папку. Для неё приложение "
-                "запустит отдельную службу Ollama на свободном порту."
+                "запустит отдельную службу Ollama на свободном порту. Если "
+                "Ollama ещё не установлена, приложение сначала скачает её "
+                "официальную сборку (~1,8 ГБ, на диске после распаковки "
+                "около 5 ГБ) в свою папку."
             )
         )
         explanation.set_xalign(0.0)
@@ -2683,6 +2700,7 @@ class MainWindow(Gtk.ApplicationWindow):
         dir_entry.set_text(self._models_dir or str(default_models_dir()))
         dir_entry.set_hexpand(True)
         choose_button = Gtk.Button(label="Выбрать…")
+        choose_button.get_style_context().add_class("dialog-button")
         choose_button.connect(
             "clicked", self._choose_models_folder, dir_entry, dialog
         )
@@ -2769,6 +2787,135 @@ class MainWindow(Gtk.ApplicationWindow):
         if response == Gtk.ResponseType.ACCEPT and filename:
             entry.set_text(filename)
 
+    def action_ai_choose_model(self, *_args) -> None:
+        """Выбор активной модели из уже скачанных в папку моделей."""
+        if self._ai_unloading:
+            self._show_message("Модель ещё выгружается…")
+            return
+        if self._ai_pulling:
+            self._show_message("Дождитесь окончания скачивания модели")
+            return
+        if self._ai_busy:
+            self._show_message("Дождитесь окончания проверки текста")
+            return
+
+        models = list_downloaded_models(self._models_dir)
+        if not models:
+            self._show_notice(
+                "Выбор модели",
+                f"В папке нет скачанных моделей:\n{self._models_dir}\n\n"
+                "Скачайте модель: «ИИ» → «Скачать модель».",
+            )
+            return
+
+        dialog = Gtk.Dialog(
+            title="Выбрать модель", transient_for=self, modal=True
+        )
+        dialog.set_default_size(500, 380)
+        dialog.set_resizable(True)
+        dialog.add_button("Отмена", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Выбрать", Gtk.ResponseType.OK)
+        dialog.set_default_response(Gtk.ResponseType.OK)
+        self._watch_dark_titlebar(dialog)
+
+        content = dialog.get_content_area()
+        content.set_border_width(16)
+        content.set_spacing(10)
+
+        header = Gtk.Label()
+        header.set_markup("<b>Активная модель ИИ</b>")
+        header.set_xalign(0.0)
+        content.pack_start(header, False, False, 0)
+
+        explanation = Gtk.Label(
+            label=(
+                "Выберите модель из скачанных в папке. Она будет "
+                "использоваться для проверки текста."
+            )
+        )
+        explanation.set_xalign(0.0)
+        explanation.set_line_wrap(True)
+        explanation.get_style_context().add_class("dim-label")
+        content.pack_start(explanation, False, False, 0)
+
+        scroller = Gtk.ScrolledWindow()
+        scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroller.set_shadow_type(Gtk.ShadowType.IN)
+        scroller.set_vexpand(True)
+        listbox = Gtk.ListBox()
+        listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        listbox.set_activate_on_single_click(False)
+        listbox.get_style_context().add_class("model-list")
+        row_models: dict[Gtk.ListBoxRow, str] = {}
+        rows: list[Gtk.ListBoxRow] = []
+        current_row: Gtk.ListBoxRow | None = None
+        for model in models:
+            row = Gtk.ListBoxRow()
+            row.set_tooltip_text(model)
+            box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            box.set_border_width(8)
+            label = Gtk.Label(label=model, xalign=0.0)
+            label.set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+            box.pack_start(label, True, True, 0)
+            if ai_check.models_match(model, self._model_name):
+                mark = Gtk.Label(label="текущая")
+                mark.get_style_context().add_class("dim-label")
+                box.pack_end(mark, False, False, 0)
+                if current_row is None:
+                    current_row = row
+            row.add(box)
+            listbox.add(row)
+            row_models[row] = model
+            rows.append(row)
+        scroller.add(listbox)
+        content.pack_start(scroller, True, True, 0)
+
+        def on_row_activated(_listbox, _row) -> None:
+            dialog.response(Gtk.ResponseType.OK)
+
+        def on_response(dlg: Gtk.Dialog, response: int) -> None:
+            selected = listbox.get_selected_row()
+            if response == Gtk.ResponseType.OK and selected is not None:
+                model = row_models[selected]
+                dlg.destroy()
+                self._apply_active_model(model)
+                return
+            dlg.destroy()
+
+        listbox.connect("row-activated", on_row_activated)
+        dialog.connect("response", on_response)
+        dialog.show_all()
+        listbox.select_row(current_row or rows[0])
+        listbox.grab_focus()
+
+    def _apply_active_model(self, model: str) -> None:
+        """Делает модель активной, сохраняет выбор и выгружает старую."""
+        if ai_check.models_match(model, self._model_name):
+            self._show_message(f"Модель «{self._model_name}» уже активна")
+            return
+
+        previous = self._model_name
+        self._model_name = model
+        ai_check.configure(model=model)
+        self._save_ai_settings()
+        self._show_message(f"Активная модель: «{model}»", seconds=12)
+
+        # Старую модель выгружаем из уже запущенной отдельной службы, чтобы
+        # она не занимала память. Саму службу не останавливаем: новая модель
+        # загрузится при следующей проверке.
+        if self._managed_ollama.running() and self._managed_ollama.base_url:
+            threading.Thread(
+                target=self._ai_switch_unload_worker,
+                args=(previous,),
+                daemon=True,
+            ).start()
+
+    def _ai_switch_unload_worker(self, previous: str) -> None:
+        try:
+            ai_check.unload_model(previous)
+        except Exception:  # noqa: BLE001 - выгрузка старой модели не критична
+            pass
+
     def action_ai_open_folder(self, *_args) -> None:
         """Открывает папку с моделями в файловом менеджере."""
         path = Path(self._models_dir).expanduser()
@@ -2833,7 +2980,11 @@ class MainWindow(Gtk.ApplicationWindow):
         header.set_line_wrap(True)
         content.pack_start(header, False, False, 0)
 
-        initial = "Запускаю отдельную службу Ollama…"
+        initial = (
+            "Скачиваю Ollama…"
+            if find_ollama() is None
+            else "Запускаю отдельную службу Ollama…"
+        )
         self._ai_pull_title = Gtk.Label(label=initial)
         self._ai_pull_title.set_xalign(0.0)
         self._ai_pull_title.set_line_wrap(True)
@@ -2843,11 +2994,16 @@ class MainWindow(Gtk.ApplicationWindow):
         self._ai_pull_progress.set_show_text(True)
         content.pack_start(self._ai_pull_progress, False, False, 0)
 
-        detail = (
+        detail_text = (
             f"Папка: {self._models_dir}\n"
             "Скачивание можно отменить — загруженные части сохранятся."
         )
-        self._ai_pull_detail = Gtk.Label(label=detail)
+        if find_ollama() is None:
+            detail_text = (
+                "Ollama не найдена в системе — приложение скачает её "
+                "официальную сборку в свою папку.\n" + detail_text
+            )
+        self._ai_pull_detail = Gtk.Label(label=detail_text)
         self._ai_pull_detail.set_xalign(0.0)
         self._ai_pull_detail.set_line_wrap(True)
         self._ai_pull_detail.set_selectable(True)
@@ -2908,16 +3064,21 @@ class MainWindow(Gtk.ApplicationWindow):
         cancelled = False
         error: str | None = None
         try:
+            if find_ollama() is None:
+                ensure_ollama(
+                    progress=self._ai_pull_progress_cb,
+                    cancel=self._ai_pull_cancel,
+                )
             self._ensure_backend()
             downloaded = ai_check.pull_model(
                 model=self._model_name,
                 on_progress=self._ai_pull_progress_cb,
                 cancel=self._ai_pull_cancel,
             )
-        except ai_check.AICancelled as exc:
+        except (ai_check.AICancelled, OllamaSetupCancelled) as exc:
             cancelled = True
             error = str(exc)
-        except (ai_check.AIError, OllamaStartError) as exc:
+        except (ai_check.AIError, OllamaStartError, OllamaSetupError) as exc:
             error = str(exc)
         except Exception as exc:  # noqa: BLE001 - поток не должен падать молча
             error = f"Неожиданная ошибка: {exc}"
@@ -2944,7 +3105,7 @@ class MainWindow(Gtk.ApplicationWindow):
             return False
 
         if cancelled:
-            self._show_message("Скачивание модели отменено", seconds=10)
+            self._show_message("Скачивание отменено", seconds=10)
             return False
 
         if error is not None:

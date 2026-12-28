@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -20,43 +19,13 @@ import time
 import urllib.request
 from pathlib import Path
 
+from .ollama_setup import find_ollama
+
 READY_TIMEOUT = 30.0
 
 
 class OllamaStartError(RuntimeError):
     """Не удалось запустить отдельную службу Ollama."""
-
-
-def find_ollama() -> str | None:
-    """Путь к исполняемому файлу ollama или None."""
-    found = shutil.which("ollama")
-    if found and Path(found).is_file():
-        return found
-
-    if sys.platform == "win32":
-        candidates: list[Path] = []
-        local = os.environ.get("LOCALAPPDATA")
-        if local:
-            candidates.append(Path(local) / "Programs" / "Ollama" / "ollama.exe")
-        for variable in ("ProgramFiles", "ProgramFiles(x86)"):
-            root = os.environ.get(variable)
-            if root:
-                candidates.append(Path(root) / "Ollama" / "ollama.exe")
-        candidates.append(
-            Path.home() / "AppData" / "Local" / "Programs" / "Ollama" / "ollama.exe"
-        )
-    else:
-        candidates = [
-            Path("/usr/local/bin/ollama"),
-            Path("/usr/bin/ollama"),
-            Path("/opt/homebrew/bin/ollama"),
-            Path.home() / ".local" / "bin" / "ollama",
-        ]
-
-    for candidate in candidates:
-        if candidate.is_file():
-            return str(candidate)
-    return None
 
 
 def default_models_dir() -> Path:
@@ -71,6 +40,53 @@ def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         return int(sock.getsockname()[1])
+
+
+def list_downloaded_models(models_dir: str | Path) -> list[str]:
+    """Скачанные модели по манифестам в папке моделей.
+
+    Ollama раскладывает манифесты как
+    manifests/<registry>/<namespace>/<name>/<tag>. Официальный реестр и
+    namespace library опускаются, чтобы получить привычные имена вроде
+    qwen2.5:0.5b; остальные показываются полностью. Скрытые и неполные
+    записи пропускаются, результат отсортирован по алфавиту.
+    """
+    manifests = Path(models_dir).expanduser() / "manifests"
+    if not manifests.is_dir():
+        return []
+
+    def subdirs(directory: Path) -> list[Path]:
+        try:
+            entries = [
+                entry
+                for entry in directory.iterdir()
+                if entry.is_dir() and not entry.name.startswith(".")
+            ]
+        except OSError:
+            return []
+        return sorted(entries, key=lambda path: path.name.lower())
+
+    models: set[str] = set()
+    for registry in subdirs(manifests):
+        for namespace in subdirs(registry):
+            for name in subdirs(namespace):
+                try:
+                    tags = list(name.iterdir())
+                except OSError:
+                    continue
+                for tag in tags:
+                    if tag.name.startswith(".") or not tag.is_file():
+                        continue
+                    if registry.name == "registry.ollama.ai":
+                        prefix = (
+                            ""
+                            if namespace.name == "library"
+                            else f"{namespace.name}/"
+                        )
+                    else:
+                        prefix = f"{registry.name}/{namespace.name}/"
+                    models.add(f"{prefix}{name.name}:{tag.name}")
+    return sorted(models, key=lambda model: (model.lower(), model))
 
 
 def _log_tail(path: Path | None, limit: int = 1200) -> str:
@@ -139,7 +155,8 @@ class ManagedOllama:
         if executable is None:
             raise OllamaStartError(
                 "Не найден исполняемый файл Ollama.\n"
-                "Установите Ollama с https://ollama.com и запустите приложение снова."
+                "Выберите «ИИ» → «Скачать модель» — приложение скачает Ollama "
+                "само, либо установите её с https://ollama.com."
             )
 
         port = _free_port()
